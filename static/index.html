@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Patient Dashboard Portal</title>
+    
+    <link rel="stylesheet" href="/static/styles.css">
+
+</head>
+<body>
+
+<div class="container">
+    <h1 style="display:inline-block;">Hospital Patient Dashboard</h1>
+    <a href="/admin" style="margin-left: 20px; font-size: 16px;">[Admin Data Entry]</a>
+    
+    <div id="login-section">
+        <h2>Patient Login / Check</h2>
+        <div id="auth-message" class="message" style="display:none;"></div>
+        <form id="login-form">
+            <label for="p_name">Patient Name:</label>
+            <input type="text" id="p_name" required placeholder="Enter your name">
+
+            <label for="p_phone">Phone Number:</label>
+            <input type="text" id="p_phone" required placeholder="Enter phone number">
+
+            <button type="submit">Check & Proceed</button>
+        </form>
+    </div>
+
+    <div id="signup-section" style="display:none;">
+        <h2>Complete Registration</h2>
+        <div id="signup-message" class="message" style="display:none;"></div>
+        <form id="signup-form">
+            <input type="hidden" id="reg_p_name">
+            <input type="hidden" id="reg_p_phone">
+
+            <label for="reg_address">Address:</label>
+            <input type="text" id="reg_address" required placeholder="Enter full address">
+
+            <label for="reg_age">Age:</label>
+            <input type="number" id="reg_age" required placeholder="Age">
+            
+            <label for="reg_gender">Gender:</label>
+            <input type="text" id="reg_gender" required placeholder="Male, Female, Other">
+
+            <h4 style="margin-top: 20px; border-bottom: 1px dashed #ccc; padding-bottom: 5px;">Optional Assignments (Testing)</h4>
+
+            <label for="reg_doctor_id">Doctor ID (Optional):</label>
+            <input type="number" id="reg_doctor_id" placeholder="1 or 2 (Existing Doctor ID)">
+            
+            <label for="reg_room_id">Room ID (Optional):</label>
+            <input type="number" id="reg_room_id" placeholder="101 or 102 (Existing Room ID)">
+
+            <label for="reg_admission_date">Admission Date (YYYY-MM-DD):</label>
+            <input type="text" id="reg_admission_date" placeholder="Leave blank for today's date (YYYY-MM-DD)">
+            
+            <button type="submit">Register & Login</button>
+        </form>
+    </div>
+
+    <div id="dashboard" style="display:none;">
+        <h2 id="welcome-message"></h2>
+        
+        <div class="data-card">
+            <h3>Assigned Doctor & Room Details</h3>
+            <p><strong>P_ID:</strong> <span id="dash-p-id"></span></p>
+            <p><strong>Admission Date:</strong> <span id="dash-admission-date"></span></p>
+            <p><strong>Assigned Doctor:</strong> <span id="dash-doctor-name"></span> (<span id="dash-specialization"></span>)</p>
+            <p><strong>Doctor Contact:</strong> <span id="dash-doctor-phone"></span></p>
+            <p><strong>Room Number:</strong> <span id="dash-room-id"></span></p>
+            <p><strong>Room Status:</strong> <span id="dash-room-details"></span></p>
+        </div>
+
+        <div class="data-card">
+            <h3>Treatment History</h3>
+            <div id="treatment-list">
+                <p id="no-treatments" style="display:none; color: #cc3300;">No treatment records found.</p>
+            </div>
+        </div>
+        
+        <button onclick="deleteAccount()" style="background-color: #dc3545; margin-right: 15px;">Delete Account</button>
+        <button onclick="logout()">Logout</button>
+    </div>
+
+</div>
+
+<script>
+    const API_BASE_URL = 'http://127.0.0.1:5000/api';
+
+    // --- UTILITY FUNCTIONS ---
+
+    function forceLogout() {
+        localStorage.removeItem('p_id');
+        localStorage.removeItem('p_name');
+        
+        const pName = document.getElementById('p_name');
+        const pPhone = document.getElementById('p_phone');
+        if (pName) pName.value = '';
+        if (pPhone) pPhone.value = '';
+
+        document.getElementById('dashboard').style.display = 'none';
+        document.getElementById('signup-section').style.display = 'none'; 
+        document.getElementById('login-section').style.display = 'block';
+        
+        const authMessage = document.getElementById('auth-message');
+        if (authMessage) authMessage.style.display = 'none';
+    }
+    
+    function logout() {
+        forceLogout(); 
+    }
+    
+    // --- DELETE FUNCTIONALITY ---
+
+    async function deleteAccount() {
+        if (!confirm("WARNING: Are you sure you want to permanently delete this patient record and ALL related data?")) {
+            return;
+        }
+
+        const p_id = localStorage.getItem('p_id');
+        if (!p_id) {
+            alert("Error: No patient ID found to delete.");
+            return;
+        }
+
+        try {
+            const response = await fetch(`${API_BASE_URL}/patient/${p_id}`, {
+                method: 'DELETE',
+            });
+            
+            const result = await response.json();
+
+            if (result.success) {
+                alert(result.message);
+                forceLogout(); 
+            } else {
+                alert('Deletion Failed: ' + (result.message || 'Unknown error.'));
+            }
+        } catch (error) {
+            alert('Error communicating with server for deletion: ' + error.message);
+        }
+    }
+    
+    // --- PATIENT FLOW ---
+
+    // STEP 1: INITIAL LOGIN/CHECK 
+    document.getElementById('login-form').addEventListener('submit', function(event) {
+        event.preventDefault();
+        const name = document.getElementById('p_name').value;
+        const phone = document.getElementById('p_phone').value;
+        
+        checkUserExistence(name, phone);
+    });
+
+    async function checkUserExistence(name, phone) {
+        const authMessage = document.getElementById('auth-message');
+        if (authMessage) authMessage.style.display = 'none';
+
+        try {
+            const response = await fetch(`${API_BASE_URL}/check_user`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: name, phone: phone }),
+            });
+
+            const result = await response.json();
+
+            if (result.is_new) {
+                document.getElementById('reg_p_name').value = name;
+                document.getElementById('reg_p_phone').value = phone;
+                document.getElementById('login-section').style.display = 'none';
+                document.getElementById('signup-section').style.display = 'block';
+                
+                if (authMessage) {
+                    authMessage.className = 'message success';
+                    authMessage.innerHTML = 'New patient detected. Please complete registration.';
+                    authMessage.style.display = 'block';
+                }
+                
+            } else {
+                const p_id = result.p_id;
+                localStorage.setItem('p_id', p_id); 
+                localStorage.setItem('p_name', name); 
+
+                if (authMessage) {
+                    authMessage.className = 'message success';
+                    authMessage.innerHTML = 'Login successful.';
+                    authMessage.style.display = 'block';
+                }
+                await loadDashboard(p_id, name);
+            }
+
+        } catch (error) {
+            if (authMessage) {
+                authMessage.className = 'message error';
+                authMessage.innerHTML = 'Error communicating with server: ' + error.message;
+                authMessage.style.display = 'block';
+            }
+        }
+    }
+
+    // STEP 2: DETAILED SIGNUP SUBMISSION
+    document.getElementById('signup-form').addEventListener('submit', function(event) {
+        event.preventDefault();
+
+        const data = {
+            name: document.getElementById('reg_p_name').value,
+            phone: document.getElementById('reg_p_phone').value,
+            address: document.getElementById('reg_address').value,
+            age: document.getElementById('reg_age').value,
+            gender: document.getElementById('reg_gender').value,
+            
+            // NEW: Collect the optional fields
+            doctor_id: document.getElementById('reg_doctor_id').value,
+            room_id: document.getElementById('reg_room_id').value,
+            admission_date: document.getElementById('reg_admission_date').value,
+        };
+        
+        submitRegistration(data);
+    });
+
+    async function submitRegistration(data) {
+        const signupMessage = document.getElementById('signup-message');
+        if (signupMessage) signupMessage.style.display = 'none';
+
+        try {
+            const response = await fetch(`${API_BASE_URL}/register`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data),
+            });
+
+            const result = await response.json();
+
+            if (result.success) {
+                const p_id = result.p_id;
+                localStorage.setItem('p_id', p_id); 
+                localStorage.setItem('p_name', data.name); 
+
+                if (signupMessage) {
+                    signupMessage.className = 'message success';
+                    signupMessage.innerHTML = 'Registration complete! Logging in...';
+                    signupMessage.style.display = 'block';
+                }
+                await loadDashboard(p_id, data.name);
+
+            } else {
+                if (signupMessage) {
+                    signupMessage.className = 'message error';
+                    signupMessage.innerHTML = 'Registration Failed: ' + (result.message || 'Unknown error.');
+                    signupMessage.style.display = 'block';
+                }
+            }
+        } catch (error) {
+            if (signupMessage) {
+                signupMessage.className = 'message error';
+                signupMessage.innerHTML = 'Error communicating with server: ' + error.message;
+                authMessage.style.display = 'block';
+            }
+        }
+    }
+
+    // DASHBOARD LOAD 
+    async function loadDashboard(p_id, name) {
+        document.getElementById('welcome-message').textContent = `Welcome, ${name}!`;
+        
+        try {
+            const response = await fetch(`${API_BASE_URL}/patient_data/${p_id}`);
+            const result = await response.json();
+
+            if (result.success) {
+                const data = result.data;
+                const patient = data.patient;
+
+                if (!patient) {
+                    alert('Dashboard data missing. Please check server logs.');
+                    forceLogout();
+                    return;
+                }
+
+                // 1. Display Patient, Doctor, and Room Info
+                document.getElementById('dash-p-id').textContent = patient.P_ID;
+                document.getElementById('dash-admission-date').textContent = patient.Admission_Date || 'N/A';
+                document.getElementById('dash-doctor-name').textContent = patient.Doctor_Name || 'Not Assigned';
+                document.getElementById('dash-specialization').textContent = patient.D_Specialization || 'N/A';
+                document.getElementById('dash-doctor-phone').textContent = patient.Doctor_Phone || 'N/A';
+                document.getElementById('dash-room-id').textContent = patient.Room_ID || 'N/A';
+                document.getElementById('dash-room-details').textContent = patient.Allocation_Details || 'N/A';
+
+                // 2. Display Treatment History
+                const treatmentList = document.getElementById('treatment-list');
+                const noTreatments = document.getElementById('no-treatments');
+                treatmentList.innerHTML = ''; 
+                
+                if (data.treatments && data.treatments.length > 0) {
+                    data.treatments.forEach(t => {
+                        const item = document.createElement('div');
+                        item.className = 'treatment-item';
+                        item.innerHTML = `
+                            <p><strong>Date:</strong> ${t.T_Date}</p>
+                            <p><strong>Diagnosis:</strong> ${t.Diagnosis}</p>
+                            <p><strong>Details:</strong> ${t.Treatment_Details}</p>
+                        `;
+                        treatmentList.appendChild(item);
+                    });
+                    if (noTreatments) noTreatments.style.display = 'none';
+                } else {
+                    if (noTreatments) noTreatments.style.display = 'block';
+                }
+
+                // Switch views
+                document.getElementById('signup-section').style.display = 'none';
+                document.getElementById('login-section').style.display = 'none';
+                document.getElementById('dashboard').style.display = 'block';
+            } else {
+                alert('Failed to load dashboard data: ' + result.message);
+                forceLogout(); 
+            }
+
+        } catch (error) {
+            alert('An error occurred while fetching dashboard data: ' + error.message);
+            forceLogout();
+        }
+    }
+
+    // Check on page load if a P_ID is already stored (for returning users)
+    window.onload = function() {
+        const storedPid = localStorage.getItem('p_id');
+        const storedName = localStorage.getItem('p_name');
+        if (storedPid && storedName) {
+            loadDashboard(storedPid, storedName);
+        }
+    }
+</script>
+
+</body>
+</html>
